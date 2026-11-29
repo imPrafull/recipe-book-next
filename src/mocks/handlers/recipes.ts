@@ -83,19 +83,10 @@ export const recipesHandlers = [
   }),
 
   // GET /recipes/:id - Get single recipe
+  // Recipe details are public: guests and authenticated users get the full recipe
   rest.get(`${BASE_URL}/recipes/:id`, (req, res, ctx) => {
     const { id } = req.params;
-    
-    // Check authentication
-    const authHeader = req.headers.get('Authorization');
-    let isAuthenticated = false;
-    
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.replace('Bearer ', '');
-      const validation = validateToken(token);
-      isAuthenticated = validation.valid && !validation.expired;
-    }
-    
+
     const recipe = recipes.find(r => r.id === id);
     
     if (!recipe) {
@@ -104,19 +95,6 @@ export const recipesHandlers = [
         ctx.json({
           success: false,
           error: 'Recipe not found',
-        })
-      );
-    }
-    
-    // Guest mode: hide ingredients and steps
-    if (!isAuthenticated) {
-      const { ingredients, steps, ...recipeWithoutDetails } = recipe;
-      return res(
-        ctx.json({
-          success: true,
-          data: recipeWithoutDetails,
-          isLimited: true,
-          message: 'Login to see full ingredients and steps',
         })
       );
     }

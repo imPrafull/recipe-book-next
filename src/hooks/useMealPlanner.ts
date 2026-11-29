@@ -10,12 +10,20 @@ import {
   formatWeekRange,
   getWeekStatus,
   getDatesOfWeek,
+  getWeekOffset,
 } from '@/lib/dateUtils';
 import { mealPlansApi } from '@/lib/api/meal-plans';
 import { useAuth } from '@/lib/auth-context';
+import { loadGuestMealPlan, saveGuestMealPlan } from '@/lib/guest-meal-plan-storage';
 
 const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack1', 'snack2'];
+
+// Guests may only access the current week (offset 0).
+export const GUEST_MIN_WEEK_OFFSET = 0;
+export const GUEST_MAX_WEEK_OFFSET = 0;
+
+export type RestrictedWeekAttempt = 'past' | 'future';
 
 function getSlotKey(day: DayOfWeek, mealType: MealType): string {
   return `${day}-${mealType}`;
@@ -66,10 +74,12 @@ export function convertSlotsToPlan(slots: BackendMealPlanSlot[]): WeekPlan {
  * Stores meal plans per week key (YYYY-MM-DD representing week start Monday).
  */
 export function useMealPlanner(initialDate?: Date) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const [currentWeekStart, setCurrentWeekStart] = useState<Date>(() =>
     getWeekStart(initialDate || new Date())
   );
+  // Set when a guest tries to reach a week outside the guest window; drives the login prompt.
+  const [restrictedWeekAttempt, setRestrictedWeekAttempt] = useState<RestrictedWeekAttempt | null>(null);
 
   // Map of weekKey ("YYYY-MM-DD") -> WeekPlan
   const [plansByWeek, setPlansByWeek] = useState<Record<string, WeekPlan>>({});
@@ -84,6 +94,19 @@ export function useMealPlanner(initialDate?: Date) {
   const dayDates = useMemo(() => getDatesOfWeek(currentWeekStart), [currentWeekStart]);
 
   const currentWeekPlan = useMemo(() => plansByWeek[currentWeekKey] || {}, [plansByWeek, currentWeekKey]);
+
+  // Guests' plan lives in localStorage (the API has no guest meal plans), and only
+  // once auth has finished loading, so a logged-in user never sees or writes guest data.
+  const isGuest = !isAuthLoading && !isAuthenticated;
+
+  // Restore the guest plan. Replaces all in-memory plans so account data left over
+  // after a logout is never shown as (or saved into) the guest plan.
+  // Only restore for the actual current week: a restricted week is about to be clamped,
+  // and loading it would discard the stored current-week plan as stale.
+  useEffect(() => {
+    if (!isGuest || getWeekOffset(currentWeekStart) !== 0) return;
+    setPlansByWeek({ [currentWeekKey]: loadGuestMealPlan(currentWeekKey) ?? {} });
+  }, [isGuest, currentWeekKey, currentWeekStart]);
 
   // Fetch week meal plan from backend on week change or login
   useEffect(() => {
@@ -121,16 +144,56 @@ export function useMealPlanner(initialDate?: Date) {
     };
   }, [currentWeekKey, isAuthenticated]);
 
+  const isWeekAccessible = useCallback(
+    (weekStart: Date) => {
+      if (isAuthenticated) return true;
+      const offset = getWeekOffset(weekStart);
+      return offset >= GUEST_MIN_WEEK_OFFSET && offset <= GUEST_MAX_WEEK_OFFSET;
+    },
+    [isAuthenticated]
+  );
+
+  const canGoToPreviousWeek = isWeekAccessible(addWeeks(currentWeekStart, -1));
+  const canGoToNextWeek = isWeekAccessible(addWeeks(currentWeekStart, 1));
+
+  // Guests who end up on a restricted week (e.g. via initialDate) are moved back to the current week.
+  // Waits for auth rehydration so authenticated users are never clamped while auth is loading.
+  useEffect(() => {
+    if (isAuthLoading) return;
+    if (!isWeekAccessible(currentWeekStart)) {
+      setRestrictedWeekAttempt(getWeekStatus(currentWeekStart) === 'future' ? 'future' : 'past');
+      setCurrentWeekStart(getWeekStart(new Date()));
+    }
+  }, [isAuthLoading, isWeekAccessible, currentWeekStart]);
+
+  const navigateToWeek = useCallback(
+    (target: Date) => {
+      if (!isWeekAccessible(target)) {
+        // While auth is still loading, ignore the click instead of prompting a possibly logged-in user
+        if (!isAuthLoading) {
+          setRestrictedWeekAttempt(getWeekStatus(target) === 'future' ? 'future' : 'past');
+        }
+        return;
+      }
+      setCurrentWeekStart(target);
+    },
+    [isWeekAccessible, isAuthLoading]
+  );
+
   const goToPreviousWeek = useCallback(() => {
-    setCurrentWeekStart((prev) => addWeeks(prev, -1));
-  }, []);
+    navigateToWeek(addWeeks(currentWeekStart, -1));
+  }, [navigateToWeek, currentWeekStart]);
 
   const goToNextWeek = useCallback(() => {
-    setCurrentWeekStart((prev) => addWeeks(prev, 1));
-  }, []);
+    navigateToWeek(addWeeks(currentWeekStart, 1));
+  }, [navigateToWeek, currentWeekStart]);
 
   const goToCurrentWeek = useCallback(() => {
     setCurrentWeekStart(getWeekStart(new Date()));
+  }, []);
+
+  const dismissRestrictedWeekAttempt = useCallback(() => {
+    setRestrictedWeekAttempt(null);
   }, []);
 
   const patchSlotToBackend = useCallback(
@@ -177,9 +240,11 @@ export function useMealPlanner(initialDate?: Date) {
         [currentWeekKey]: updatedPlan,
       }));
 
+      if (isGuest) saveGuestMealPlan(currentWeekKey, updatedPlan);
+
       await patchSlotToBackend(currentWeekKey, day, mealType, recipeId);
     },
-    [plansByWeek, currentWeekKey, patchSlotToBackend]
+    [plansByWeek, currentWeekKey, patchSlotToBackend, isGuest]
   );
 
   const removeRecipeFromSlot = useCallback(
@@ -205,9 +270,11 @@ export function useMealPlanner(initialDate?: Date) {
         [currentWeekKey]: updatedPlan,
       }));
 
+      if (isGuest) saveGuestMealPlan(currentWeekKey, updatedPlan);
+
       await patchSlotToBackend(currentWeekKey, day, mealType, updatedRecipes.length > 0 ? updatedRecipes[0] : null);
     },
-    [plansByWeek, currentWeekKey, patchSlotToBackend]
+    [plansByWeek, currentWeekKey, patchSlotToBackend, isGuest]
   );
 
   const getSlotRecipes = useCallback(
@@ -230,9 +297,11 @@ export function useMealPlanner(initialDate?: Date) {
         [currentWeekKey]: rest,
       }));
 
+      if (isGuest) saveGuestMealPlan(currentWeekKey, rest);
+
       await patchSlotToBackend(currentWeekKey, day, mealType, null);
     },
-    [plansByWeek, currentWeekKey, patchSlotToBackend]
+    [plansByWeek, currentWeekKey, patchSlotToBackend, isGuest]
   );
 
   const clearWeek = useCallback(async () => {
@@ -240,6 +309,8 @@ export function useMealPlanner(initialDate?: Date) {
       ...prev,
       [currentWeekKey]: {},
     }));
+
+    if (isGuest) saveGuestMealPlan(currentWeekKey, {});
 
     if (isAuthenticated) {
       setIsSaving(true);
@@ -253,7 +324,7 @@ export function useMealPlanner(initialDate?: Date) {
         setIsSaving(false);
       }
     }
-  }, [currentWeekKey, isAuthenticated]);
+  }, [currentWeekKey, isAuthenticated, isGuest]);
 
   const hasAnyRecipes = useMemo(() => {
     return Object.values(currentWeekPlan).some((recipes) => Array.isArray(recipes) && recipes.length > 0);
@@ -273,6 +344,11 @@ export function useMealPlanner(initialDate?: Date) {
     goToPreviousWeek,
     goToNextWeek,
     goToCurrentWeek,
+    canGoToPreviousWeek,
+    canGoToNextWeek,
+    restrictedWeekAttempt,
+    dismissRestrictedWeekAttempt,
+    isGuest,
     addRecipeToSlot,
     removeRecipeFromSlot,
     getSlotRecipes,

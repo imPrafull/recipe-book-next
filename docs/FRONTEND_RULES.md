@@ -117,8 +117,8 @@ export interface Recipe {
   cookingTime: number;
   image: string;
   createdAt: string;
-  ingredients?: string[];  // omitted for guest users
-  steps?: string[];        // omitted for guest users
+  ingredients?: string[];  // optional: treat missing as empty
+  steps?: string[];        // optional: treat missing as empty
 }
 
 export interface SuccessResponse<T> {
@@ -214,7 +214,9 @@ Check `isLimited` in API responses to decide when to show restricted UI.
 
 Rules:
 - If `response.isLimited === true` on the recipe list, show the `AuthModal` when the user tries to paginate beyond page 1.
-- If `response.isLimited === true` on recipe details, blur or hide the ingredients and steps sections and show a CTA to log in.
+- Recipe details are public: never blur, hide, or gate ingredients, steps, or cook mode for guests. Do not check `isLimited` on the details page.
+- Restricted recipe actions (create, edit, delete, favourite, meal plan) still require login and show the `AuthModal` or redirect to `/login`.
+- Meal planner: guests can only use the current week. `useMealPlanner` blocks navigation to other weeks and the page shows the `AuthModal`. Guest plans are kept in `localStorage` (key `guestMealPlan`) and never call the meal plan APIs; authenticated users have no week limits and use the API.
 - The `AuthModal` copy: **"Sign in to unlock full access 🍳"**
 
 ---
@@ -244,7 +246,7 @@ Do NOT send ingredients or steps as plain arrays — the backend expects JSON st
 Use React hooks.
 Use `AuthContext` for global auth state.
 Prefer custom hooks for API calls.
-Use `useMealPlanner` hook for meal planning state management (local component state, no persistence).
+Use `useMealPlanner` hook for meal planning state management (API-backed for authenticated users; `localStorage` for guests via `src/lib/guest-meal-plan-storage.ts`).
 
 ---
 

@@ -11,7 +11,7 @@ This document outlines the API endpoints, request/response formats, and integrat
 
 ### Request Headers
 - **Authentication**: For authenticated requests, include `Authorization: Bearer <JWT_TOKEN>`.
-- For `GET` requests, headers are optional. If no token is provided (or if it's invalid), the API treats the requester as a **Guest**.
+- For `GET` requests, headers are optional. If no token is provided, the API treats the requester as a **Guest**. If a token is provided but is expired or invalid, the API returns `401` (see Token Expiration Logic).
 - For `POST /recipes`, `PUT /recipes/:id`, and `DELETE /recipes/:id`, a valid JWT is **required**.
 - For `POST` and `PUT` with file uploads, use `Content-Type: multipart/form-data`.
 - For other `POST` or `PUT` requests, use `Content-Type: application/json`.
@@ -22,7 +22,7 @@ All successful requests return a `200 OK` (or `201 Created`) with the following 
 interface SuccessResponse<T> {
   success: true;
   data: T;
-  isLimited?: boolean;      // true if content is restricted for guest users
+  isLimited?: boolean;      // list/search only: true when guest results are capped
   message?: string;        // explanation message (e.g., "Login to see more")
   pagination?: {
     page: number;
@@ -55,11 +55,11 @@ The API uses a dual-token system for security and user experience:
 2.  **Refresh Token**: Long-lived (e.g., 7d). Used to obtain new access/refresh pairs.
 
 ### 1. Guest Users (Unauthenticated)
-- **Identification**: No `Authorization` header provided or invalid token.
+- **Identification**: No `Authorization` header provided.
 - **Recipe List**: Limited to the **first page** (maximum 10 results). Subsequent pages return a limited response.
-- **Recipe Details**: `ingredients` and `steps` arrays are **omitted**.
+- **Recipe Details**: **Full access.** Guests receive the complete recipe, including `ingredients` and `steps` — the same payload as authenticated users. Guests can open the recipe details page and use cooking mode without logging in.
 - **Search**: Results are limited to 10 items.
-- **Action**: Cannot Create, Update, or Delete recipes.
+- **Action**: Cannot Create, Update, or Delete recipes (these endpoints return `401`).
 
 ### 2. Authenticated Users
 - **Identification**: Valid `Authorization: Bearer <token>` header.
@@ -104,9 +104,17 @@ interface Recipe {
   cookingTime: number;
   image: string;         // Pre-signed S3 URL
   createdAt: string;
-  // Note: guest users will NOT receive these fields or they will be empty
-  ingredients?: string[]; 
-  steps?: string[];
+  // Returned to both guest and authenticated users
+  ingredients: Ingredient[];
+  steps: string[];
+}
+
+interface Ingredient {
+  id: string;
+  name: string;
+  quantity: number | null;  // null = unquantified, e.g. "to taste"
+  unit: string | null;
+  notes?: string;
 }
 
 interface AuthTokens {
@@ -230,10 +238,13 @@ Exchange a valid refresh token for a new access and refresh token pair (token ro
 **`GET /recipes/:id`**
 
 #### Access Rules:
-- **Guest**: `ingredients` and `steps` are hidden. Returns `isLimited: true`.
-- **Authenticated**: Returns full recipe object.
+- **Guest**: Returns the full recipe object, including `ingredients` and `steps`.
+- **Authenticated**: Returns the full recipe object.
+- The response is identical for guests and authenticated users. `isLimited` and `message` are **not** returned on this endpoint.
+- Optional auth still applies: no `Authorization` header → guest; an expired token → `401` with `code: "TOKEN_EXPIRED"`; an invalid token → `401`.
+- Non-existent or malformed id → `404`.
 
-#### Response `200 OK` (Guest Example)
+#### Response `200 OK` (Guest or Authenticated)
 ```json
 {
   "success": true,
@@ -241,12 +252,20 @@ Exchange a valid refresh token for a new access and refresh token pair (token ro
     "id": "60d21b4667d0d8992e610c85",
     "title": "Classic Margherita Pizza",
     "description": "The quintessential pizza...",
+    "ingredients": [
+      { "id": "60d21b4667d0d8992e610c86", "name": "Pizza dough", "quantity": 1, "unit": "ball" },
+      { "id": "60d21b4667d0d8992e610c87", "name": "Fresh mozzarella", "quantity": 125, "unit": "g", "notes": "torn" },
+      { "id": "60d21b4667d0d8992e610c88", "name": "Salt", "quantity": null, "unit": null, "notes": "to taste" }
+    ],
+    "steps": [
+      "Preheat the oven to its highest setting.",
+      "Stretch the dough and add toppings.",
+      "Bake for 10-12 minutes."
+    ],
     "cookingTime": 15,
     "image": "https://...",
     "createdAt": "2024-03-20T..."
-  },
-  "isLimited": true,
-  "message": "Login to see full ingredients and steps"
+  }
 }
 ```
 
@@ -275,12 +294,12 @@ Requires valid JWT.
 
 ## Frontend Integration Tips
 
-1.  **Auth State**: Check `isLimited` in responses to decide when to show the "Sign in to unlock full access 🍳" modal.
+1.  **Auth State**: Check `isLimited` on list/search responses to decide when to show the "Sign in to unlock full access 🍳" modal. Recipe details never return `isLimited`.
 2.  **Auth Interceptor**: Implement an Axios/Fetch interceptor that:
     *   Attaches the `accessToken` to every request.
     *   If a `401` occurs with `code: TOKEN_EXPIRED`, calls `/auth/refresh`.
     *   Updates the tokens in storage and retries the original request.
     *   If refresh fails (refresh token expired), logs the user out.
 3.  **JWT Persistence**: Store `accessToken` and `refreshToken` in `localStorage` or a secure cookie.
-4.  **Fallback UI**: For guest users, show a preview of recipes but blur or hide the sections for steps/ingredients with a CTA to log in.
+4.  **Guest UI**: Guests see full recipe details (ingredients, steps, cooking mode). Gate only actions — create, edit, delete — and further list/search pages behind a login CTA.
 5.  **Signed URLs**: Image URLs are temporary (24h). Always use the URL from the latest API response.

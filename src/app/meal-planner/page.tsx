@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useMealPlanner } from '@/hooks/useMealPlanner';
 import MealPlannerGrid from '@/components/MealPlannerGrid';
+import AuthModal from '@/components/AuthModal';
 import {
   Dialog,
   DialogContent,
@@ -41,6 +42,11 @@ export default function MealPlannerPage() {
     goToPreviousWeek,
     goToNextWeek,
     goToCurrentWeek,
+    canGoToPreviousWeek,
+    canGoToNextWeek,
+    restrictedWeekAttempt,
+    dismissRestrictedWeekAttempt,
+    isGuest,
     clearWeek,
   } = useMealPlanner();
 
@@ -173,7 +179,7 @@ export default function MealPlannerPage() {
               <div className="flex items-center gap-2 bg-background/80 backdrop-blur border border-border/60 p-1.5 rounded-xl shadow-xs">
                 <button
                   onClick={goToPreviousWeek}
-                  title="Previous Week"
+                  title={canGoToPreviousWeek ? 'Previous Week' : 'Sign in to view previous weeks'}
                   aria-label="Previous Week"
                   className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors border border-border/40"
                 >
@@ -190,7 +196,7 @@ export default function MealPlannerPage() {
 
                 <button
                   onClick={goToNextWeek}
-                  title="Next Week"
+                  title={canGoToNextWeek ? 'Next Week' : 'Sign in to plan future weeks'}
                   aria-label="Next Week"
                   className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-foreground bg-muted/40 hover:bg-muted rounded-lg transition-colors border border-border/40"
                 >
@@ -338,11 +344,24 @@ export default function MealPlannerPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Login prompt when a guest tries to reach a week outside the guest window */}
+      <AuthModal
+        isOpen={restrictedWeekAttempt !== null}
+        onClose={dismissRestrictedWeekAttempt}
+        message={
+          restrictedWeekAttempt === 'future'
+            ? 'Sign in to plan meals for upcoming weeks 🗓️'
+            : "Sign in to view previous weeks' meal plans 🗓️"
+        }
+      />
+
       {/* Footer Note */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
         <div className="text-center text-xs text-muted-foreground/70">
           <p>
-            Your meal plans are automatically saved and synced with your account.
+            {isGuest
+              ? 'Your meal plan is saved in this browser. Sign in to sync it and plan other weeks.'
+              : 'Your meal plans are automatically saved and synced with your account.'}
           </p>
         </div>
       </div>

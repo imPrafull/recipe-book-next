@@ -62,6 +62,17 @@ export function getWeekStatus(weekStart: Date): 'current' | 'past' | 'future' {
 }
 
 /**
+ * Returns how many weeks the given week is from the current week
+ * (0 = current week, -1 = previous week, 1 = next week).
+ */
+export function getWeekOffset(weekStart: Date, reference: Date = new Date()): number {
+  const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
+  const diff = getWeekStart(weekStart).getTime() - getWeekStart(reference).getTime();
+  // Round to absorb DST shifts of +/- 1 hour
+  return Math.round(diff / MS_PER_WEEK);
+}
+
+/**
  * Formats week range string, e.g., "Sep 7 – Sep 13, 2026" or "Sep 7 – 13, 2026".
  */
 export function formatWeekRange(weekStart: Date): string {

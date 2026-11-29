@@ -15,12 +15,12 @@ The application focuses on simplicity, clean UI, and ease of use.
 ## Core Features
 
 1. View recipes (limited for non-authenticated users)
-2. View recipe details (limited for non-authenticated users)
+2. View full recipe details, including ingredients, steps, and cooking mode (all users)
 3. Add recipe (requires authentication)
 4. Edit recipe (requires authentication)
 5. Delete recipe (requires authentication)
 6. Search recipes by title and ingredients (limited for non-authenticated users)
-7. Plan weekly meals (all users, no authentication required)
+7. Plan weekly meals (guests: current week only, saved in the browser; authenticated users: any week)
 
 ---
 
@@ -33,12 +33,13 @@ Authentication is optional but required for full access.
 Guest users can:
 
 * View a limited number of recipes (e.g., first 10 recipes OR first page only)
-* View limited recipe details
+* View complete recipe details (ingredients, steps, cooking mode)
 * Search recipes (limited results)
 
 Restrictions:
 
 * Pagination beyond the first page is blocked
+* Meal planner is limited to the current week; navigating to other weeks prompts login. The guest plan is saved in the browser (local storage), not in an account
 * Full recipe details may be partially restricted (optional)
 * Show prompt to log in for full access
 
@@ -78,7 +79,7 @@ Home Page
 Shows list of recipes (limited for guest users).
 
 Recipe Details Page
-Shows recipe information (limited for guest users).
+Shows complete recipe information, including ingredients and steps, to all users. Cooking mode is available without login.
 
 Add Recipe Page
 Form to create recipe (requires login).
@@ -96,7 +97,6 @@ Weekly meal planning interface with 7-day grid (Mon-Sun) and 5 meal types per da
 * When a guest user tries to:
 
   * paginate beyond limit
-  * view full details
   * perform restricted actions
 
 Show a modal:

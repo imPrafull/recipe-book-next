@@ -76,7 +76,7 @@ describe('recipesApi', () => {
       expect(result.isLimited).toBeUndefined();
     });
 
-    it('should hide ingredients and steps for guest users', async () => {
+    it('should return full ingredients and steps for guest users', async () => {
       // Clear auth token to simulate guest user
       localStorage.clear();
 
@@ -84,10 +84,9 @@ describe('recipesApi', () => {
 
       expect(result.recipe).toBeDefined();
       expect(result.recipe.id).toBe('recipe-1');
-      expect(result.recipe.ingredients).toBeUndefined();
-      expect(result.recipe.steps).toBeUndefined();
-      expect(result.isLimited).toBe(true);
-      expect(result.message).toContain('Login');
+      expect(result.recipe.ingredients?.length).toBeGreaterThan(0);
+      expect(result.recipe.steps?.length).toBeGreaterThan(0);
+      expect(result.isLimited).toBeUndefined();
     });
 
     it('should throw error when recipe not found', async () => {
